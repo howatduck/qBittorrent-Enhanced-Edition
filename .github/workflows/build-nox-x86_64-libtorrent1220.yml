@@ -1,0 +1,70 @@
+name: Build nox x86_64 (libtorrent 1.2.20)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "qBittorrent-Enhanced-Edition release tag to build"
+        required: true
+        default: "release-5.3.1.10"
+        type: string
+      libtorrent_tag:
+        description: "libtorrent tag to pin (exact version)"
+        required: true
+        default: "v1.2.20"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-nox:
+    runs-on: ubuntu-latest
+    container: "ghcr.io/abcfy2/musl-cross-toolchain-ubuntu:x86_64-unknown-linux-musl"
+    env:
+      CROSS_HOST: "x86_64-unknown-linux-musl"
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag }}
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .github/workflows/downloads/
+            /var/cache/apt/
+          key: cross-downloads-cache-x86_64-libtorrent1220-${{ inputs.release_tag }}
+          restore-keys: |
+            cross-downloads-cache-x86_64-libtorrent1220-
+            cross-downloads-cache-
+
+      - name: Pin libtorrent to exact tag
+        env:
+          LIBTORRENT_TAG: ${{ inputs.libtorrent_tag }}
+        run: |
+          set -eu
+          sed -i "s|^export LIBTORRENT_BRANCH=.*|export LIBTORRENT_BRANCH=\"${LIBTORRENT_TAG}\"|" .github/workflows/cross_build.sh
+          grep -n '^export LIBTORRENT_BRANCH=' .github/workflows/cross_build.sh
+          grep -q "^export LIBTORRENT_BRANCH=\"${LIBTORRENT_TAG}\"$" .github/workflows/cross_build.sh
+
+      - name: Cross compile nox-static (x86_64 musl)
+        run: .github/workflows/cross_build.sh
+
+      - name: Verify version and libtorrent
+        run: |
+          set -eu
+          ls -lh /tmp/qbittorrent-nox .github/workflows/qbittorrent-enhanced-nox_x86_64-linux-musl_static.zip
+          /tmp/qbittorrent-nox --version
+          grep -a -o 'libtorrent/1\.2\.20\.0' /tmp/qbittorrent-nox | head -1
+          grep -a -q 'libtorrent/1\.2\.20\.0' /tmp/qbittorrent-nox
+          sha256sum /tmp/qbittorrent-nox .github/workflows/qbittorrent-enhanced-nox_x86_64-linux-musl_static.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: qbittorrent-enhanced-nox_x86_64-linux-musl_static-libtorrent-1.2.20
+          path: |
+            .github/workflows/qbittorrent-enhanced-nox_x86_64-linux-musl_static.zip
+            /tmp/qbittorrent-nox
+          if-no-files-found: error
